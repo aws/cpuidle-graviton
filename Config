@@ -1,0 +1,7 @@
+package.LinuxCPUIdleGraviton = {
+	interfaces = (1.0);
+	build-system = no-op;
+	build-tools = {
+		NoOpBuild = 1.0;
+	};
+};
