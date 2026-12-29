@@ -37,10 +37,18 @@
 #error "cpuidle-graviton needs TIF_NEED_RESCHED and _TIF_NEED_RESCHED in arch/arm64/include/asm/thread_info.h"
 #endif
 
-/* How long to poll in ns until going idle. */
-#define POLL_LIMIT_NS (1 * NSEC_PER_MSEC)
+/* Default and allowed range of the time to poll in us until going idle. */
+#define POLL_LIMIT_US_DEFAULT	1000U
+#define POLL_LIMIT_US_MIN	1U
+#define POLL_LIMIT_US_MAX	100000U
 
-/* The POLL_LIMIT_NS in arch timer cycles, computed at init. */
+/* How long to poll in us until going idle, set at module load. */
+static unsigned int poll_limit_us __read_mostly = POLL_LIMIT_US_DEFAULT;
+module_param(poll_limit_us, uint, 0444);
+MODULE_PARM_DESC(poll_limit_us,
+	"Poll time before wfi in us (1-100000, default 1000)");
+
+/* The poll_limit_us in arch timer cycles, computed at init. */
 static u64 poll_limit_cycles __read_mostly;
 
 static struct cpuidle_device __percpu *cpuidle_graviton_devices;
@@ -95,7 +103,8 @@ static struct cpuidle_driver cpuidle_graviton_driver = {
 			.name = "gv_default",
 			.desc = "cpuidle_graviton_default",
 			.exit_latency_ns = (1 * NSEC_PER_USEC),
-			.target_residency_ns = POLL_LIMIT_NS,
+			/* Set to the poll limit at init. */
+			.target_residency_ns = 0,
 			.power_usage = -1,
 			.enter = cpuidle_graviton_default,
 			.flags = 0,
@@ -170,6 +179,13 @@ static int __init cpuidle_graviton_init(void)
 	if (!awsnitro_detect_via_acpi())
 		return -ENODEV;
 
+	if (poll_limit_us < POLL_LIMIT_US_MIN ||
+	    poll_limit_us > POLL_LIMIT_US_MAX) {
+		pr_err("poll_limit_us %u is out of range (%u-%u)\n",
+		       poll_limit_us, POLL_LIMIT_US_MIN, POLL_LIMIT_US_MAX);
+		return -EINVAL;
+	}
+
 	/* arch_timer_evtstrm_available() is not exported to modules */
 	if (!arch_timer_have_evtstrm_feature()) {
 		pr_notice("arch timer event stream unavailable\n");
@@ -181,7 +197,10 @@ static int __init cpuidle_graviton_init(void)
 		pr_notice("arch timer frequency unavailable\n");
 		return -ENODEV;
 	}
-	poll_limit_cycles = poll_until_ns_to_cycles(POLL_LIMIT_NS);
+	poll_limit_cycles = poll_until_ns_to_cycles(
+		(u64)poll_limit_us * NSEC_PER_USEC);
+	drv->states[1].target_residency_ns =
+		(u64)poll_limit_us * NSEC_PER_USEC;
 
 	ret = cpuidle_register_driver(drv);
 	if (ret < 0)
@@ -201,7 +220,8 @@ static int __init cpuidle_graviton_init(void)
 		cpuidle_graviton_uninit();
 	} else {
 		cpuidle_graviton_hp_state = ret;
-		pr_info("registered on AWSNITRO system\n");
+		pr_info("registered on AWSNITRO system, poll_limit_us=%u\n",
+			poll_limit_us);
 		ret = 0;
 	}
 
