@@ -8,8 +8,28 @@ Two idle states are registered, chosen by the default cpuidle governor.
 
 | State | Behavior |
 | --- | --- |
-| `gv_poll` | Polls task state for resched in wfe loop up to 1ms. |
+| `gv_poll` | Polls task state for resched in wfe loop up to `poll_limit_us` (1ms by default). |
 | `gv_default` | Falls through to `arch_cpu_idle()`, i.e. wfi |
+
+## Module parameters
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `poll_limit_us` | `1000` | How long `gv_poll` polls, in microseconds, before the CPU goes idle. Also sets the target residency of `gv_default`. Valid range is `1` to `100000`; other values are rejected with `-EINVAL`. Read-only after load. |
+
+Set it when loading the module:
+
+```sh
+sudo modprobe cpuidle-graviton poll_limit_us=500
+```
+
+or at boot, with a line in `/etc/modprobe.d/cpuidle-graviton.conf`:
+
+```
+options cpuidle-graviton poll_limit_us=500
+```
+
+The value in use is in `/sys/module/cpuidle_graviton/parameters/poll_limit_us`.
 
 ## Requirements
 
@@ -72,7 +92,7 @@ sudo insmod cpuidle-graviton.ko
 On success it logs one line in `dmesg` and takes over as the active driver:
 
 ```
-cpuidle_graviton: registered on AWSNITRO system
+cpuidle_graviton: registered on AWSNITRO system, poll_limit_us=1000
 ```
 
 Confirm it is in use, and watch the states being entered:
